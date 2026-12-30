@@ -27,6 +27,7 @@
 #include "hw/pci/msi.h"
 #include "hw/core/boards.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/intc/riscv_aia_sim.h"
 #include "hw/intc/riscv_aplic.h"
 #include "hw/core/irq.h"
 #include "target/riscv/cpu.h"
@@ -566,6 +567,11 @@ static void riscv_aplic_request(void *opaque, int irq, int level)
 
     assert((0 < irq) && (irq < aplic->num_irqs));
 
+    if (aplic->sim) {
+        riscv_aia_sim_wire(irq, level > 0);
+        return;
+    }
+
     sourcecfg = aplic->sourcecfg[irq];
     if (sourcecfg & APLIC_SOURCECFG_D) {
         childidx = sourcecfg & APLIC_SOURCECFG_CHILDIDX_MASK;
@@ -629,6 +635,12 @@ static uint64_t riscv_aplic_read(void *opaque, hwaddr addr, unsigned size)
     uint32_t irq, word, idc;
     uint64_t val = 0;
     RISCVAPLICState *aplic = opaque;
+
+    if (aplic->sim) {
+        return riscv_aia_sim_read(MSG_APLIC_READ, 0,
+                                  aplic->mmode ? AIA_PRIV_M : AIA_PRIV_S,
+                                  addr);
+    }
 
     /* Reads must be 4 byte words */
     if ((addr & 0x3) != 0) {
@@ -739,6 +751,13 @@ static void riscv_aplic_write(void *opaque, hwaddr addr, uint64_t value,
 {
     RISCVAPLICState *aplic = opaque;
     uint32_t irq, word, idc = UINT32_MAX;
+
+    if (aplic->sim) {
+        riscv_aia_sim_write(MSG_APLIC_WRITE, 0,
+                            aplic->mmode ? AIA_PRIV_M : AIA_PRIV_S,
+                            addr, value);
+        return;
+    }
 
     /* Writes must be 4 byte words */
     if ((addr & 0x3) != 0) {
@@ -990,6 +1009,14 @@ static void riscv_aplic_realize(DeviceState *dev, Error **errp)
 
         if (kvm_enabled()) {
             aplic->kvm_splitmode = true;
+        }
+
+        if (aplic->sim) {
+            riscv_aia_sim_aplic_init(aplic->sim,
+                                     aplic->mmode ? AIA_PRIV_M : AIA_PRIV_S,
+                                     aplic->num_irqs - 1,
+                                     aplic->hartid_base, aplic->num_harts,
+                                     aplic->external_irqs, aplic->msimode);
         }
     }
 
