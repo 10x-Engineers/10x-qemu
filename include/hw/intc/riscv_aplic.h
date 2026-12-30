@@ -69,6 +69,9 @@ struct RISCVAPLICState {
     bool msimode;
     bool mmode;
 
+    /* Socket to the simulator that has the real APLIC, NULL = emulate */
+    char *sim;
+
     /* To support KVM aia=aplic-imsic with irqchip split mode */
     bool kvm_splitmode;
     uint32_t kvm_msicfgaddr;
