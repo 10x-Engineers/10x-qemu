@@ -27,6 +27,7 @@
 #include "hw/pci/msi.h"
 #include "hw/core/boards.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/intc/riscv_aia_sim.h"
 #include "hw/intc/riscv_imsic.h"
 #include "hw/core/irq.h"
 #include "target/riscv/cpu.h"
@@ -244,6 +245,14 @@ static int riscv_imsic_rmw(void *arg, uint32_t reg, uint64_t *val,
         }
     }
 
+    if (imsic->sim) {
+        if (page) {
+            goto err;
+        }
+        return riscv_aia_sim_csr(imsic->hartid, priv, isel,
+                                 val, new_val, wr_mask);
+    }
+
     switch (isel) {
     case ISELECT_IMSIC_EIDELIVERY:
         return riscv_imsic_eidelivery_rmw(imsic, page, val,
@@ -276,6 +285,12 @@ static uint64_t riscv_imsic_read(void *opaque, hwaddr addr, unsigned size)
 {
     RISCVIMSICState *imsic = opaque;
 
+    if (imsic->sim) {
+        return riscv_aia_sim_read(MSG_IMSIC_READ, imsic->hartid,
+                                  imsic->mmode ? AIA_PRIV_M : AIA_PRIV_S,
+                                  addr);
+    }
+
     /* Reads must be 4 byte words */
     if ((addr & 0x3) != 0) {
         goto err;
@@ -300,6 +315,13 @@ static void riscv_imsic_write(void *opaque, hwaddr addr, uint64_t value,
 {
     RISCVIMSICState *imsic = opaque;
     uint32_t page;
+
+    if (imsic->sim) {
+        riscv_aia_sim_write(MSG_IMSIC_WRITE, imsic->hartid,
+                            imsic->mmode ? AIA_PRIV_M : AIA_PRIV_S,
+                            addr, value);
+        return;
+    }
 
     /* Writes must be 4 byte words */
     if ((addr & 0x3) != 0) {
@@ -433,6 +455,12 @@ static void riscv_imsic_realize(DeviceState *dev, Error **errp)
         }
     }
 
+    if (imsic->sim) {
+        riscv_aia_sim_imsic_init(imsic->sim, imsic->hartid,
+                                 imsic->mmode ? AIA_PRIV_M : AIA_PRIV_S,
+                                 imsic->num_irqs - 1, &imsic->external_irqs[0]);
+    }
+
     msi_nonbroken = true;
 }
 
@@ -441,6 +469,7 @@ static const Property riscv_imsic_properties[] = {
     DEFINE_PROP_UINT32("hartid", RISCVIMSICState, hartid, 0),
     DEFINE_PROP_UINT32("num-pages", RISCVIMSICState, num_pages, 0),
     DEFINE_PROP_UINT32("num-irqs", RISCVIMSICState, num_irqs, 0),
+    DEFINE_PROP_STRING("sim", RISCVIMSICState, sim),
 };
 
 static bool riscv_imsic_state_needed(void *opaque)

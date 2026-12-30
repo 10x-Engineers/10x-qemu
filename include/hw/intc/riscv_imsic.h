@@ -60,6 +60,9 @@ struct RISCVIMSICState {
     uint32_t hartid;
     uint32_t num_pages;
     uint32_t num_irqs;
+
+    /* Socket to the simulator that has the real IMSIC, NULL = emulate */
+    char *sim;
 };
 
 DeviceState *riscv_imsic_create(hwaddr addr, uint32_t hartid, bool mmode,
